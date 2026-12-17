@@ -1,0 +1,113 @@
+# Shopify Migration Manager
+
+Local-first web app that prepares complex product data for a Shopify import: upload → parse → analyse → map → define metafields/metaobjects → validate → generate an import package. All processing is local. **No Shopify auth or API code until Phase 8.**
+
+## Run
+
+```
+npm run install:all    # one time
+npm run dev            # API http://127.0.0.1:4000 + UI http://localhost:5173
+npm test               # server tests (Vitest + Supertest)
+npm run typecheck      # server tsc + client tsc/vite build
+```
+
+Windows note: npm 12 blocks install scripts by default; `better-sqlite3`, `esbuild`, `prisma`, `@prisma/engines` are approved via `allowScripts` in `server/package.json`.
+
+## Architecture
+
+```
+client/    React 19 + TS + Vite. Proxies /api -> 127.0.0.1:4000. Plain-CSS Polaris-style UI.
+server/    Express 5 + TS (ESM, run with tsx). Layers: routes -> controllers -> services -> Prisma.
+  src/routes, controllers, services, schemas (Zod), middleware, config
+  src/parsers, mapping, validation, package-generator   (placeholders for later phases)
+  prisma/    schema.prisma + migrations;  generated client -> src/generated/prisma (git-ignored)
+storage/   git-ignored local data
+  database/app.db
+  projects/<projectId>/{original,processed,exports}
+```
+
+Rules: original uploads are written once to `original/` and never modified; derived data goes to `processed/`; each project is isolated by its own folder; server binds to 127.0.0.1 only; no Shopify credentials needed locally.
+
+API responses: `{ data }` on success, `{ error: { message, details? } }` on failure.
+
+## Decisions
+
+- **Prisma 7.10.1 (pinned)**, not 8: npm `latest` is 8.0.0-rc.43 (release candidate). SQLite via `@prisma/adapter-better-sqlite3`. `prisma.config.ts` holds the datasource URL; default `file:../storage/database/app.db`. No `.env` is required.
+- **No Polaris**: `@shopify/polaris` 13.x peers on React 18 only; project uses React 19. UI is a small custom Polaris-style CSS system (`client/src/index.css`).
+- **Status / step stored as strings** (SQLite has no enums); allowed values live in `server/src/config/constants.ts` and are enforced by Zod.
+- **Project names unique among active projects**, case-insensitive; archived projects free their name.
+- **Root `package.json`** only holds scripts (concurrently); client and server remain separate packages.
+- Large raw datasets (Phase 2+) go to files in `processed/`, with metadata/summaries in SQLite.
+- Windows gotcha: PowerShell 5.1 `Set-Content -Encoding utf8` writes a BOM that breaks `schema.prisma`; write files without BOM.
+
+## Phase 2: uploads and parsing
+
+- Endpoints (all under `/api/projects/:id/files`): `GET` list, `POST` upload (multipart field `file`), `GET /:fileId`, `GET /:fileId/preview?offset&limit` (limit max 200), `POST /:fileId/reparse {sheet}` (Excel), `DELETE /:fileId`.
+- Size limits: hard cap 200 MB (`MAX_UPLOAD_MB` env overrides; tests use 2). Per format: CSV/TSV 200 MB, JSON 100 MB, xlsx 50 MB. Only CSV is parsed row by row (Papa `step`) with rows written to disk in 5000-row batches; JSON and xlsx must be fully loaded to parse, hence the lower caps. Rows go to `rows.ndjson.tmp` and replace `rows.ndjson` only on success, so a failed re-parse keeps the old data. Measured: 194 MB / 900k-row CSV parsed in ~4 s, server peak ~600 MB RSS; `rows.ndjson` is about 2x the CSV size on disk.
+- Flow: multer saves to `original/<fileId>.<ext>` (generated 24-hex id; the user-supplied name is only stored in the DB, basename-sanitised) -> SHA-256 -> parse -> rows written to `processed/<fileId>/rows.ndjson` -> `SourceFile` row. Preview streams the first N lines, so it never loads the whole file.
+- Formats: CSV/TSV (PapaParse, delimiter auto-detected, BOM stripped, all values kept as strings so "00123" survives), `.xlsx` (read-excel-file; first non-empty sheet by default, `reparse` switches sheet from the untouched original), JSON (array of objects, or an object containing one; nested values kept). Legacy `.xls` is rejected with a hint.
+- Duplicate content in the same project -> 409 (unique `projectId + sha256`). Unparseable files are stored with `status=FAILED` + `parseError` (HTTP 201) so the user sees what failed and can delete them. Limit 50 MB (413). Archived projects cannot receive uploads (409).
+- Project status moves DRAFT -> IN_PROGRESS on the first successful parse; `currentStep` stays `UPLOAD` (analysis is Phase 3).
+- Excel library choice: the registry `xlsx` is the old vulnerable SheetJS; the fixed build is only on SheetJS's CDN and npm 12 blocks remote tarballs (EALLOWREMOTE); `exceljs` pulls vulnerable `unzipper`/`glob`/`uuid`. `read-excel-file` has a clean audit.
+- Tests: `tests/helpers.ts` builds an isolated storage root + migrated DB; `parsers.test.ts` (unit) and `files.test.ts` (API) cover parsing edge cases, upload rules, hash-identical originals, traversal-safe names, cleanup on delete.
+
+## Phase 3: analysis and field mapping
+
+- `server/src/mapping/`: `shopifyFields.ts` (catalog: product, seo, variant, inventory, option, media + `structure.*` pseudo-fields for the source's own organisation: product type, visibility, store view, parent SKU, packed variations/attributes, sale price), `analyze.ts` (one streaming pass: type, fill rate, distinct count, samples, top values, exact duplicate columns), `suggest.ts` (platform detection + alias tables + content checks + conflict resolution), `profile.ts` (dataset profile + mapping health checks).
+- Analysis is cached in `processed/<fileId>/analysis.json` (versioned: `ANALYSIS_VERSION`; recomputed when the version, row count or columns differ; deleted on re-parse). Distinct counts are HyperLogLog (~2%) except for key-like columns (sku, handle, url key, barcode...) and columns with <=100 values, which are exact (`distinctExact`).
+- Platform detection: Magento 2, Shopify CSV, WooCommerce, else unknown. Per-platform alias overrides (e.g. Magento `product_type` = source type, Shopify `Type` = product type; `special_price`/Woo `Sale price` are `structure.specialPrice`, not price).
+- Rules baked in: unknown columns are **never** auto-assigned to metafields (they stay `unassigned` with a hint); suggestions stay `SUGGESTED` until the user approves or edits (`APPROVED`); unassigned columns can never be bulk-approved; empty columns, Magento system/config flags, alternate image roles and exact duplicate columns are suggested as `ignore` (medium/high confidence, reason shown), never silently dropped.
+- `FieldMapping` table (per file + source column): targetType shopify|metafield|ignore|unassigned, targetField (catalog id), config JSON (e.g. option name), confidence, reason, status. Mappings re-sync with the file's columns on every read: same-name columns keep the user's decision, vanished columns are dropped, new columns get suggestions.
+- API: `GET /api/shopify-fields`; under `/projects/:id/files/:fileId`: `GET /mapping`, `PUT /mapping/column`, `POST /mapping/approve {minConfidence}`, `POST /mapping/reset`, `POST /analysis/refresh`. First mapping read moves the project step UPLOAD -> MAPPING.
+- UI: `/projects/:id/files/:fileId/mapping` (profile, health, per-column destination dropdown grouped by level, bulk approve, reset). Metafield namespace/key/type are Phase 4; `structure.*` columns are consumed by later transformation steps.
+- Measured on a real 147 MB Magento export (55,600 rows x 89 columns): first analysis ~4 s, cached read ~13 ms.
+
+## Phase 4: metafield definitions
+
+- Sources of candidates (per file): (1) columns the user set to "Keep as a metafield" in mapping; (2) every key inside a column mapped to `structure.attributesKeyValue` (e.g. Magento `additional_attributes`). Nothing else becomes a candidate, and nothing is approved automatically.
+- `server/src/metafields/`: `packed.ts` (parser for `key=value,key=value`; values are usually unquoted and contain commas, so a comma only ends a value when directly followed by the next `key=`; also extracts variant axes from the packed variations column), `types.ts` (Shopify metafield type catalog incl. `list.*` variants, namespace/key rules, reserved namespace prefixes), `recommend.ts` (key slug, display name, type recommendation from the values, `typeWarning` when data does not fit a chosen type).
+- Type rules: yes/no -> boolean; numbers -> number_integer/number_decimal; ISO-like dates -> date/date_time; absolute URLs -> url (paths stay text); JSON -> json; HTML -> multi_line_text_field (rich text needs conversion); `a|b|c` values -> list.single_line_text_field; names ending in gtin/ean/sku/code/id... -> text (identifiers); everything else single- or multi-line text by length/line breaks.
+- Attribute statistics come from one streaming pass (`KeyedAnalyzer`, max 1000 keys), cached in `processed/<fileId>/attributes.json` (`ATTRIBUTES_VERSION`; removed on re-parse). `ANALYSIS_VERSION` is 3 (adds `pipeShare`, `multiline`).
+- `MetafieldDefinition` rows: status SUGGESTED | APPROVED | EXCLUDED. Only APPROVED goes into the import package. Defaults: owner PRODUCT, namespace `custom`. Keys used as variant axes and keys on <1% of rows are low confidence with the reason shown. Attribute recommendations are capped at medium confidence (the user has not asked for them).
+- Identity = (ownerType, namespace, key). Duplicates inside a file are refused (409). The same identity approved in another file of the project is a shared definition and must have the same type (409 otherwise); new files reuse approved definitions for same-named sources.
+- Sync on every read: new sources get recommendations, definitions whose source disappeared (mapping changed, key gone) are deleted, existing rows are kept.
+- API: `GET /api/metafield-types`; under `/projects/:id/files/:fileId/metafields`: `GET`, `PUT /:defId`, `POST /bulk {action: approve|exclude|restore, ids}`, `POST /reset`. First read with candidates moves the project step to METAFIELDS.
+- UI: `/projects/:id/files/:fileId/metafields` (edit dialog for owner/namespace/key/name/type, per-row approve/exclude/restore, "Approve shown"/"Exclude shown" on the filtered list).
+- **Destinations (revised after user feedback: attributes are not all metafields).** Each row has `destination`: `tag` (config `{tagMode: flag, tag}` = add a fixed tag when the value is Yes, or `{tagMode: value, prefix?}` = one tag per value), `field` (`targetField` = a catalog id from `ATTRIBUTE_FIELDS`: product/seo/variant/inventory levels, not tags/media/structure), `option` (config `{optionName}`), or `metafield` (namespace/key/type as above). `recommendDestination` follows the Shopify product admin: Yes/No flags -> tags (badge words high, store-setting words such as rma/sitemap/exclude stay low-confidence metafields), gtin/ean/upc -> Barcode, cost -> Cost per item, brand -> Vendor, product_type* -> Product type, category -> Category (needs taxonomy matching), country_of_origin/manufacture -> Country of origin, hs_code -> HS code, variant axes -> options, test_* -> low. Anything else has no standard home and is a metafield candidate. A single-value field accepts one source (another attribute or a mapped column): 409 otherwise. More than 3 options is an error issue. `destinationWarning` checks fit (flag tag on non-Yes/No values, flag never Yes, >250 tags, non-numeric cost, >100 option values).
+- Catalog additions: `variant.countryOfOrigin`, `variant.hsCode`; the column alias `country_of_manufacture` now maps there.
+- Not done here: owner (product vs variant) is not inferred from the data; value conversion (dates to ISO, HTML to rich text, measurement units) happens when the package is built; metaobject references are Phase 5.
+- Measured on the real Magento export: 43 attribute keys from 54,560 rows, first read ~10 s (includes re-analysis), cached ~20 ms.
+
+## Phase 5: metaobjects
+
+- Candidates come **only** from sources the user keeps as metafields (destination `metafield`, not excluded). Tags, Shopify fields and options never seed a metaobject (e.g. `brand_name` goes to Vendor, so it cannot). Nothing is approved automatically.
+- `server/src/metaobjects/detect.ts` (pure, names + statistics), three kinds: `group` (attributes sharing a non-generic prefix such as `designer_name/_logo/_country`; key member = exact prefix, else `_name/_title/_code/_id`, else lowest distinct; high confidence), `json` (values are JSON objects or arrays of objects; fields come from the data), `values` (text, 2-300 distinct, each used on >= 10 rows on average, <= 120 chars; medium when the name denotes a thing (guide, chart, material, collection...), otherwise low with "only worth it if each value needs details"). Skipped: `test_*`, image/file/url names, values that are paths or `no_selection`.
+- `extract.ts`: one streaming pass builds the entries of every candidate (max 5000 distinct collected, 2000 most used stored), with per-entry row counts, unique handles, JSON field types (boolean/number/url/color/json/text) and, for groups, `consistency` = share of rows whose members agree with the entry. Groups below 0.95 are dropped and their key falls back to a plain `values` candidate; a confirmed group hides the `values` candidate of its key. Pipe-separated values are split and referenced as a list.
+- Cache: `processed/<fileId>/metaobjects.json` (`EXTRACTION_VERSION`, signature of the candidate set, row count); removed on re-parse. Entries are **not** stored in SQLite; they are derived.
+- `MetaobjectDefinition` rows hold the definition and the decision (SUGGESTED | APPROVED | EXCLUDED). Sync on every read: new candidates are added, definitions whose candidate vanished (attribute no longer a metafield) are deleted, the rest keep the user's edits.
+- Relationship: the metafield of the key source becomes `metaobject_reference` (or `list.metaobject_reference`) when the definition is approved; other group members are absorbed as fields (`absorbedSources`). Excluded or undecided = the value stays a plain metafield. The actual switch happens when the package is built (Phase 7).
+- Definition builder rules: type `^[a-z0-9_-]{3,255}$`, unique per file among non-excluded (409); field keys `^[a-z0-9_-]{2,64}$`, unique; a field's `from` must be one of the detected sources (or `null` = empty field added by the user, e.g. an image to fill in Shopify); the identifying field cannot be removed; the display field must be filled from data. Saving an edit approves.
+- API under `/projects/:id/files/:fileId/metaobjects`: `GET`, `PUT /:moId`, `GET /:moId/entries?offset&limit` (max 200), `POST /reset`. First read that creates suggestions moves the project step to METAOBJECTS.
+- UI: `/projects/:id/files/:fileId/metaobjects` (linked from the file row and the attributes page): definition table, `MetaobjectFormModal` (builder), `MetaobjectEntriesModal` (paged entries).
+- Not done here: one metaobject shared across files of a project; metaobject fields that reference other metaobjects; values of empty fields; cleaning near-duplicate entries (e.g. "Polyster Blend" vs "Polyester Blend" is Phase 6 validation).
+- Measured on the real Magento export: 12 suggestions (3 medium: `size_chart_guide` 21 entries, `material` 10, `product_collection_filter` 4; 9 low filter lists), no groups or JSON; first read ~2.2 s, cached ~23 ms.
+
+## Database (current)
+
+`Project`: id (cuid), name, description?, sourcePlatform?, status, currentStep, archivedAt?, createdAt, updatedAt.
+`SourceFile`: id (24-hex), projectId (FK, cascade), originalName, format (csv|xlsx|json), size, sha256, status (PARSED|FAILED), parseError?, rowCount, columns (JSON), sheets? (JSON), selectedSheet?, warnings (JSON), createdAt; unique (projectId, sha256).
+`FieldMapping`: id, sourceFileId (FK, cascade), sourceColumn, targetType, targetField?, config? (JSON), confidence, reason, status (SUGGESTED|APPROVED); unique (sourceFileId, sourceColumn).
+`MetafieldDefinition`: id, projectId, sourceFileId (FK, cascade), sourceKind (column|attribute), sourceColumn, sourceKey, destination (metafield|tag|field|option), targetField?, config? (JSON), ownerType, namespace, key, name, description?, type, status, confidence, reason; unique (sourceFileId, sourceKind, sourceColumn, sourceKey).
+`MetaobjectDefinition`: id, projectId, sourceFileId (FK, cascade), detectionKey (`kind:sources`), kind (values|json|group), type, name, displayField, fields (JSON `[{key,name,type,from}]`), sources (JSON), keySource, list, status, confidence, reason; unique (sourceFileId, detectionKey). No separate relation table: the relation is keySource -> its metafield definition.
+Planned: ValidationRun/Issue (P6), ImportPackage (P7).
+
+## Phases
+
+- [x] **Phase 1** – setup, DB, dashboard, project create/list/search/edit/archive/restore/delete
+- [x] **Phase 2** – CSV/TSV/Excel(.xlsx)/JSON upload, parsing, paged preview, raw + processed data storage (multer, papaparse, read-excel-file)
+- [x] **Phase 3** – column analysis, platform detection, standard Shopify field mapping, variant-structure detection, mapping UI
+- [x] **Phase 4** – metafield recommendations (namespace, key, type), packed-attribute expansion, definitions UI
+- [x] **Phase 5** – metaobject detection (value lists, JSON records, attribute groups), definition builder, product -> entry reference mapping
+- [ ] Phase 6 – validation engine
+- [ ] Phase 7 – preview + import package generation/download
+- [ ] Phase 8+ – Shopify auth and import engine

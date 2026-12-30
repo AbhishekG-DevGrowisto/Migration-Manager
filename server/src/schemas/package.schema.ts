@@ -14,18 +14,14 @@ export const productsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-export const settingsBody = z
-  .object({
-    imageBaseUrl: z
-      .string()
-      .trim()
-      .max(500)
-      .nullable()
-      .transform((v) => (v ? v : null))
-      .optional(),
-    testMode: z.boolean().optional(),
-  })
-  .refine((b) => b.imageBaseUrl !== undefined || b.testMode !== undefined, "Send imageBaseUrl or testMode");
+export const settingsBody = z.object({
+  imageBaseUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .nullable()
+    .transform((v) => (v ? v : null)),
+});
 
 export const packageFileParams = fileParams.extend({
   name: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/, "Invalid file name"),

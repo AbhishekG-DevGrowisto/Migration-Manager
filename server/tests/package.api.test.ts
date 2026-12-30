@@ -67,7 +67,8 @@ describe("products built from a Magento-style export", () => {
     expect(tee.variants[0]).toMatchObject({ price: "15.00", compareAtPrice: "20.00", inventoryQuantity: 10 }); // the sale price becomes the price
     expect(tee.variants[1]).toMatchObject({ price: "20.00", compareAtPrice: null });
     expect(tee.collections).toEqual(["Men", "Men - Tops"]); // the Magento root is dropped, the path becomes a readable title
-    expect(tee.media.map((m) => m.src)).toEqual(["/t/tee.jpg", "/t/tee-2.jpg", "/t/tee-3.jpg", "/t/tee-red.jpg"]);
+    // the source has short paths only and no image address is set yet, so no image is packaged (a later test sets the address)
+    expect(tee.media).toEqual([]);
   });
 
   it("filters and pages the preview", async () => {
@@ -89,19 +90,21 @@ describe("products built from a Magento-style export", () => {
     expect(codes).toEqual(expect.arrayContaining(["OPTIONS_FROM_VARIATIONS", "IMAGE_URL_SKIPPED", "MAPPING_UNAPPROVED", "METAFIELD_UNREVIEWED"]));
     expect(codes).not.toContain("VARIANTS_WITHOUT_OPTIONS");
     expect(res.body.data.run).toMatchObject({ products: 2, variants: 4, stale: false });
-    expect(res.body.data.run.errors).toBeGreaterThanOrEqual(1); // image paths are now notes, so only the unapproved decisions block
-    // errors first
-    expect(res.body.data.run.rules[0].level).toBe("error");
+    // nothing blocks the package: what Shopify would reject is left out and shown as a warning instead
+    expect(res.body.data.run.errors).toBe(0);
+    expect(res.body.data.run.rules.every((r: { level: string }) => r.level !== "error")).toBe(true);
+    expect(res.body.data.run.rules.find((r: { code: string }) => r.code === "MAPPING_UNAPPROVED").level).toBe("warning");
   });
 
-  it("refuses to generate a package while there are errors, and before any validation", async () => {
-    const blocked = await request(env.app).post(base(fileId, "/package"));
-    expect(blocked.status).toBe(409);
-    expect(blocked.body.error.message).toMatch(/error\(s\)/);
+  it("builds a package without a prior validation, and refuses only when no product survives", async () => {
     const fresh = (await upload(magento().replace(/TEE/g, "SHIRT"), "fresh.csv")).body.data.id;
-    const none = await request(env.app).post(base(fresh, "/package"));
+    const made = await request(env.app).post(base(fresh, "/package")); // validates on the spot
+    expect(made.status).toBe(201);
+    expect(made.body.data.package.counts.products).toBe(2);
+    const noTitles = (await upload("Handle,Variant Price\nx,1\ny,2", "no-titles.csv")).body.data.id;
+    const none = await request(env.app).post(base(noTitles, "/package"));
     expect(none.status).toBe(409);
-    expect(none.body.error.message).toMatch(/Run validation/);
+    expect(none.body.error.message).toMatch(/No product could be built/);
   });
 
   it("lists the stored examples of a rule, with filters and paging", async () => {
@@ -110,7 +113,7 @@ describe("products built from a Magento-style export", () => {
     expect(res.status).toBe(200);
     expect(res.body.data.total).toBe(2);
     expect(res.body.data.items[0]).toMatchObject({ code: "IMAGE_URL_SKIPPED", level: "info", handle: "classic-tee" });
-    expect(res.body.data.items[0].message).toMatch(/relative path/);
+    expect(res.body.data.items[0].message).toMatch(/short paths/);
     expect(ruleCodes((await get(fileId, "/validation")).body)).not.toContain("IMAGE_URL_INVALID");
     const errors = await get(fileId, "/validation/issues?level=error");
     expect(errors.body.data.items.every((i: { level: string }) => i.level === "error")).toBe(true);
@@ -150,7 +153,6 @@ describe("products built from a Magento-style export", () => {
     expect(ruleCodes(res.body)).not.toContain("IMAGE_URL_INVALID");
     expect(ruleCodes(res.body)).not.toContain("IMAGE_URL_SKIPPED");
     expect(ruleCodes(res.body)).toContain("WEIGHT_NO_UNIT");
-    expect((await request(env.app).get(`/api/projects/${pid}`)).body.data).toMatchObject({ currentStep: "VALIDATION", status: "READY" });
   });
 
   let packageId: string;
@@ -222,16 +224,16 @@ describe("products built from a Magento-style export", () => {
     expect(tee[1]).toMatch(/^classic-tee,,,/); // later variant rows carry no product fields
   });
 
-  it("reports the package as stale when a decision changes, and requires validating again", async () => {
+  it("reports the package as stale when a decision changes, and a new package follows it", async () => {
     expect((await get(fileId, "/package")).body.data.package.stale).toBe(false);
     const defs = (await get(fileId, "/metafields")).body.data.definitions as { id: string; source: { label: string } }[];
     const bestseller = defs.find((d) => d.source.label === "bestseller")!;
     await request(env.app).put(base(fileId, `/metafields/${bestseller.id}`)).send({ status: "EXCLUDED" });
     expect((await get(fileId, "/package")).body.data.package.stale).toBe(true);
     expect((await get(fileId, "/validation")).body.data.run.stale).toBe(true);
-    const again = await request(env.app).post(base(fileId, "/package"));
-    expect(again.status).toBe(409);
-    expect(again.body.error.message).toMatch(/Validate again/);
+    const again = await request(env.app).post(base(fileId, "/package")); // validates on the spot, so the package matches the new decision
+    expect(again.status).toBe(201);
+    expect(again.body.data.package.stale).toBe(false);
     expect((await products()).items.find((p) => p.handle === "classic-tee")!.tags).toEqual([]);
   });
 
@@ -274,7 +276,7 @@ describe("Shopify-CSV layout, bad data and routing errors", () => {
     expect(run.errors).toBe(0);
   });
 
-  it("reports unusable values instead of dropping them silently", async () => {
+  it("says what was left out and why, instead of dropping it silently", async () => {
     const csv = [
       "Handle,Title,Variant SKU,Variant Price,Option1 Name,Option1 Value,Image Src",
       "a,Alpha,A-1,abc,Size,S,https://img.test/a.jpg",
@@ -287,13 +289,13 @@ describe("Shopify-CSV layout, bad data and routing errors", () => {
     await approveEverything(fileId);
     const run = (await request(env.app).post(base(fileId, "/validation/run"))).body;
     const codes = ruleCodes(run);
-    for (const code of ["INVALID_PRICE", "DUPLICATE_VARIANT", "MISSING_TITLE", "NEGATIVE_PRICE", "IMAGE_URL_INVALID", "DUPLICATE_SKU"]) expect(codes).toContain(code);
-    const issues = (await get(fileId, "/validation/issues?code=INVALID_PRICE")).body.data.items;
-    expect(issues[0].message).toMatch(/"abc"/);
-    expect((await request(env.app).post(base(fileId, "/package"))).status).toBe(409);
+    for (const code of ["PRODUCT_SKIPPED", "VARIANTS_SKIPPED"]) expect(codes).toContain(code);
+    const variants = (await get(fileId, "/validation/issues?code=VARIANTS_SKIPPED")).body.data.items;
+    expect(variants[0].message).toMatch(/no valid price/);
+    expect((await request(env.app).post(base(fileId, "/package"))).status).toBe(201);
   });
 
-  it("skip mode leaves out the products Shopify would reject and lets the package through", async () => {
+  it("leaves out the products and variants Shopify would reject, and still builds the package", async () => {
     const csv = [
       "Handle,Title,Variant SKU,Variant Price,Option1 Name,Option1 Value,Image Src",
       "a,Alpha,A-1,abc,Size,S,https://img.test/a.jpg",
@@ -304,14 +306,9 @@ describe("Shopify-CSV layout, bad data and routing errors", () => {
     ].join("\n");
     const fileId = (await upload(csv, "test-mode.csv")).body.data.id;
     await approveEverything(fileId);
-    const before = (await request(env.app).post(base(fileId, "/validation/run"))).body;
-    expect(before.data.run.errors).toBeGreaterThan(0);
     expect((await request(env.app).put(base(fileId, "/settings")).send({})).status).toBe(400);
-    const on = await request(env.app).put(base(fileId, "/settings")).send({ testMode: true });
-    expect(on.body.data).toMatchObject({ testMode: true });
     const run = (await request(env.app).post(base(fileId, "/validation/run"))).body;
     expect(run.data.run.errors).toBe(0);
-    expect(run.data.settings.testMode).toBe(true);
     expect(ruleCodes(run)).toEqual(expect.arrayContaining(["PRODUCT_SKIPPED", "VARIANTS_SKIPPED"]));
     // nothing is invented: only valid variants/products stay. "a" keeps its good variant, "b" has no title, "c" has no valid variant.
     const d = (await get(fileId, "/products")).body.data as { items: Product[] };
@@ -322,18 +319,16 @@ describe("Shopify-CSV layout, bad data and routing errors", () => {
     const pkg = await request(env.app).post(base(fileId, "/package"));
     expect(pkg.status).toBe(201);
     const readme = await request(env.app).get(`${base(fileId, "/package/files/README.txt")}`);
-    expect(readme.text).toMatch(/VALIDATION WAS SKIPPED: 2 product/);
+    expect(readme.text).toMatch(/Left out because Shopify would reject them: 2 product/);
     const lines = (await request(env.app).get(`${base(fileId, "/package/files/products.csv")}`)).text.trim().split("\n");
     expect(lines).toHaveLength(3); // header + a + d
     expect(lines[0]).not.toMatch(/metafields\./);
     expect(lines[1]).toMatch(/^a,Alpha/);
     expect(lines[2]).toMatch(/^d,Delta/);
-    // skip mode builds on the spot when nothing was validated yet
-    await request(env.app).put(base(fileId, "/settings")).send({ imageBaseUrl: "https://cdn.example.com/m" });
-    expect((await request(env.app).post(base(fileId, "/package"))).status).toBe(201);
-    // off again: the same errors come back
-    await request(env.app).put(base(fileId, "/settings")).send({ testMode: false });
-    expect((await request(env.app).post(base(fileId, "/validation/run"))).body.data.run.errors).toBeGreaterThan(0);
+    // images: the relative path of "c" is dropped, the full link of "a" stays, and the Matrixify file carries it
+    const mx = (await request(env.app).get(`${base(fileId, "/package/files/products-matrixify.csv")}`)).text.trim().split("\n");
+    expect(mx[0]).toMatch(/,Image Src,Variant Image/);
+    expect(mx[1]).toContain("https://img.test/a.jpg");
   });
 
   it("404 / 409 / 400 for unknown, unparseable and malformed ids; other projects cannot read", async () => {
@@ -378,8 +373,8 @@ describe("metaobjects in the package", () => {
     // the metaobject is approved but the metafield that links to it is not
     await request(env.app).put(base(fileId, `/metaobjects/${designer.id}`)).send({ status: "APPROVED" });
     let run = (await request(env.app).post(base(fileId, "/validation/run"))).body;
-    expect(ruleCodes(run)).toContain("METAOBJECT_LINK_UNAPPROVED");
-    expect(run.data.run.errors).toBeGreaterThan(0);
+    expect(ruleCodes(run)).toContain("METAOBJECT_LINK_UNAPPROVED"); // shown as a warning: it never blocks the package
+    expect(run.data.run.warnings).toBeGreaterThan(0);
 
     await request(env.app).post(base(fileId, "/metafields/bulk")).send({ action: "approve", ids: ["designer_name", "designer_logo", "designer_country", "size_chart_guide"].map((l) => byLabel(l).id) });
     run = (await request(env.app).post(base(fileId, "/validation/run"))).body;

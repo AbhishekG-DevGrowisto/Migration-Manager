@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { fileParams } from "../schemas/file.schema.js";
 import { issuesQuery, packageFileParams, productsQuery, settingsBody } from "../schemas/package.schema.js";
-import { getSettings, previewProducts, setImageBaseUrl, setTestMode } from "../services/build.service.js";
+import { getSettings, previewProducts, setImageBaseUrl } from "../services/build.service.js";
 import { generatePackage, getPackage, packageFilePath, streamZip } from "../services/package.service.js";
 import { getValidation, listIssues, runValidation } from "../services/validation.service.js";
 
@@ -23,9 +23,7 @@ export async function issues(req: Request, res: Response) {
 
 export async function settings(req: Request, res: Response) {
   const { id, fileId } = fileParams.parse(req.params);
-  const body = settingsBody.parse(req.body);
-  if (body.imageBaseUrl !== undefined) await setImageBaseUrl(id, fileId, body.imageBaseUrl);
-  if (body.testMode !== undefined) await setTestMode(id, fileId, body.testMode);
+  await setImageBaseUrl(id, fileId, settingsBody.parse(req.body).imageBaseUrl);
   res.json({ data: await getSettings(id, fileId) });
 }
 

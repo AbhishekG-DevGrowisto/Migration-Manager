@@ -176,6 +176,21 @@ export function splitUrls(v: string): string[] {
 
 export const isAbsoluteUrl = (v: string) => /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(v);
 
+/**
+ * Magento keeps product images under `<store>/media/catalog/product` and exports only the part after it
+ * ("/1/3/photo.jpg"). A store address on its own ("https://www.shop.com") gets that standard media folder, which is
+ * what Matrixify's "Old server URL" does; an address that already has a path is used as given.
+ */
+export function magentoMediaBase(base: string | null): string | null {
+  if (!base) return null;
+  try {
+    const u = new URL(base);
+    return u.pathname.replace(/\/+$/, "") === "" ? `${u.origin}/media/catalog/product` : base;
+  } catch {
+    return base;
+  }
+}
+
 /** Joins a base URL and a relative path; returns the input when it is already absolute or no base is set. */
 export function absolutize(src: string, base: string | null): string {
   if (isAbsoluteUrl(src)) return src;

@@ -85,16 +85,6 @@ export default function PackagePage() {
 
   const generate = useMutation({
     mutationFn: () => packageApi.generate(id, fileId),
-    onSuccess: (data) => { qc.setQueryData(['package', id, fileId], data); qc.invalidateQueries({ queryKey: ['project', id] }) },
-  })
-
-  // One click: skip what Shopify would reject, validate, and build the files.
-  const shopifyReady = useMutation({
-    mutationFn: async () => {
-      if (!validation.data?.settings.testMode) await packageApi.setTestMode(id, fileId, true)
-      await packageApi.validate(id, fileId)
-      return packageApi.generate(id, fileId)
-    },
     onSuccess: (data) => {
       qc.setQueryData(['package', id, fileId], data)
       qc.invalidateQueries({ queryKey: ['project', id] })
@@ -103,10 +93,9 @@ export default function PackagePage() {
     },
   })
 
-  const run = validation.data?.run ?? null
   const info = pkg.data?.package ?? null
   const fileName = files.data?.find((f) => f.id === fileId)?.originalName ?? 'File'
-  const blocker = !run ? 'Validate this file first.' : run.stale ? 'Your data or decisions changed. Validate again first.' : run.errors > 0 ? `${run.errors.toLocaleString()} validation error(s) must be fixed first.` : null
+  const noImages = !!validation.data && !validation.data.settings.imageBaseUrl
   const data = products.data
   const last = data ? Math.min(offset + PAGE, data.total) : 0
 
@@ -126,17 +115,19 @@ export default function PackagePage() {
       <div className="card">
         <div className="card-head"><h2>Import package</h2></div>
         <div className="pad">
-          {blocker && <div className="banner banner-warn" style={{ margin: '0 0 12px' }}>{blocker} <Link to={`${base}/validation`}>Open validation</Link></div>}
-          {info?.stale && <div className="banner banner-warn" style={{ margin: '0 0 12px' }}>This package was built before your latest changes. Validate and generate it again.</div>}
-          {(generate.error || shopifyReady.error) && <div className="banner banner-error" style={{ margin: '0 0 12px' }}>{(generate.error ?? shopifyReady.error)!.message}</div>}
+          {noImages && (
+            <div className="banner banner-warn" style={{ margin: '0 0 12px' }}>
+              No image address is set, so the products are packaged without images. Enter your Magento store address on the{' '}
+              <Link to={`${base}/validation`}>Validation page</Link> and generate again: the package then carries full image links and Matrixify uploads the pictures to Shopify.
+            </div>
+          )}
+          {info?.stale && <div className="banner banner-warn" style={{ margin: '0 0 12px' }}>This package was built before your latest changes. Generate it again.</div>}
+          {generate.error && <div className="banner banner-error" style={{ margin: '0 0 12px' }}>{generate.error.message}</div>}
+          <p className="small muted" style={{ marginTop: 0 }}>
+            Products, variants, images and values that Shopify would reject are left out automatically, and listed on the Validation page. Nothing is made up.
+          </p>
           <div className="row">
-            <button
-              className="btn btn-primary" disabled={shopifyReady.isPending || generate.isPending} onClick={() => shopifyReady.mutate()}
-              title="Leaves out every product, variant, image and value Shopify would reject, then builds the files"
-            >
-              {shopifyReady.isPending ? 'Building…' : 'Build Shopify-ready CSV (skip invalid)'}
-            </button>
-            <button className="btn" disabled={!!blocker || generate.isPending || shopifyReady.isPending} onClick={() => generate.mutate()}>
+            <button className="btn btn-primary" disabled={generate.isPending} onClick={() => generate.mutate()}>
               {generate.isPending ? 'Generating…' : info ? 'Generate again' : 'Generate package'}
             </button>
             {info && <a className="btn btn-primary-outline" href={packageApi.downloadUrl(id, fileId)}>Download all (.zip)</a>}

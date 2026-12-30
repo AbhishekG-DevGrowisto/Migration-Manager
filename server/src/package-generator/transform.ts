@@ -145,6 +145,8 @@ export interface BuildStats {
     items: { handle: string; title: string | null; row: number | null; reasons: string[] }[];
     /** products that stay but lost some variants */
     trimmed: { handle: string; title: string | null; row: number | null; reasons: string[]; dropped: number }[];
+    /** products that lost images because the addresses are short paths */
+    imagesLeftOut: { handle: string; title: string | null; row: number | null; reasons: string[]; dropped: number }[];
     variantsDropped: number;
   };
   products: number;

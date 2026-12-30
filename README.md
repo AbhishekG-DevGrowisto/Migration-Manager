@@ -48,8 +48,8 @@ flowchart LR
 | **Map fields** | Suggested Shopify field for each column, with the reason and a confidence level | Available |
 | **Attributes and metafields** | Each attribute sent to a tag, a standard field, a variant option or a metafield | Available |
 | **Metaobjects** | Reusable records (size guides, designers, swatches) detected and linked to products | Available |
-| **Validate** | Checks the products that will be built: missing titles, duplicate handles and variants, bad prices, relative image paths, metafield values that do not fit their type, near-duplicate metaobject entries. **Skip validation** leaves out what Shopify would reject instead of blocking | Available |
-| **Preview and package** | Searchable product preview, then a downloadable package (see below). **Build Shopify-ready CSV** does skip, validate and build in one click | Available |
+| **Validate** | Checks the products that will be built: missing titles, duplicate handles and variants, bad prices, relative image paths, metafield values that do not fit their type, near-duplicate metaobject entries. What Shopify would reject is left out automatically instead of blocking | Available |
+| **Preview and package** | Searchable product preview, then a downloadable package (see below). **Generate package** validates on the spot and builds the files | Available |
 | **Shopify import** | Connect a store and run the import | Planned |
 
 ### The import package
@@ -61,9 +61,11 @@ flowchart LR
 | `products-with-metafields.csv` | Same CSV plus metafield columns. Create the metafield definitions in Shopify first |
 | `products.jsonl`, definitions, entries, `collections.json`, `manifest.json`, `README.txt` | Complete data for the future import engine, and a record of what was built |
 
+**Images.** Magento exports only short paths such as `/1/3/photo.jpg`. Enter your Magento store address (for example `https://www.yourstore.com`) under **Product images** on the Validation page: every path is completed with `/media/catalog/product` and the Matrixify file carries the full links in `Image Src`, so Matrixify downloads the pictures into Shopify during the import. Without an address, products are packaged without images.
+
 What the builder does with Magento exports: skips store-view override rows, repairs garbled text, treats `#N/A` as empty, turns `product_online = 2` into Draft, converts country names to codes, builds options from the variation attributes, and turns category paths into collection titles (`Men - Shop by Sport`).
 
-**Skip validation** is for testing and is always your choice. A variant with no valid price or a repeated option combination is dropped from its product; a product with no valid variant (or another blocking problem) is left out; a bad image or metafield value is removed. Nothing is made up, and everything left out is listed as a warning. Images are not exported unless the paths are full web addresses (or you set an image base URL on the Validation page).
+**Nothing blocks the package, and nothing is made up.** A variant with no valid price or a repeated option combination is dropped from its product; a product with no valid variant (or another blocking problem) is left out; a bad metafield value is removed. Everything left out is listed as a warning on the Validation page.
 
 ## Quick start
 
@@ -107,7 +109,7 @@ npm run dev
 | App (open this) | http://localhost:5173 |
 | API | http://127.0.0.1:4000 |
 
-Create a project, upload a file and follow the buttons on the file row: **Map fields**, **Attributes**, **Metaobjects**, **Validate**, **Package**. Errors found by validation must be fixed before a package can be generated, unless you use **Skip validation** or **Build Shopify-ready CSV** on the Package page. The package never leaves your machine.
+Create a project, upload a file and follow the buttons on the file row: **Map fields**, **Attributes**, **Metaobjects**, **Validate**, **Package**. Nothing has to be fixed before a package can be generated: what Shopify would reject is left out and listed. Enter your Magento store address on the Validation page to include the product images. The package never leaves your machine.
 
 If you pulled this update onto an existing install, run `npx prisma migrate deploy` and `npx prisma generate` inside `server/` once.
 
@@ -159,7 +161,7 @@ server/                 Express 5 + TypeScript (API)
   src/mapping           Column analysis and field suggestions
   src/metafields        Attribute and metafield recommendations
   src/metaobjects       Metaobject detection and entry extraction
-  src/package-generator Rows + decisions to products (transform), skip mode, CSV/JSONL/Matrixify writers
+  src/package-generator Rows + decisions to products (transform), leaving out invalid data, CSV/JSONL/Matrixify writers
   src/validation        Validation rules
   prisma/               Database schema and migrations
   tests/                Unit and API tests

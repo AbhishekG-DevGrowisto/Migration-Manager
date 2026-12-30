@@ -26,6 +26,8 @@ export interface SkipResult {
   kept: ProductDraft[];
   skipped: SkippedProduct[];
   trimmed: TrimmedProduct[];
+  /** products whose images were left out because their addresses are not full web links */
+  imagesLeftOut: TrimmedProduct[];
   variantsDropped: number;
 }
 
@@ -51,6 +53,7 @@ export function skipInvalidProducts(products: ProductDraft[], opts: { imageBaseU
   const kept: ProductDraft[] = [];
   const skipped: SkippedProduct[] = [];
   const trimmed: TrimmedProduct[] = [];
+  const imagesLeftOut: TrimmedProduct[] = [];
   let variantsDropped = 0;
   const handles = new Set<string>();
   const at = (p: ProductDraft) => ({ handle: p.handle, title: p.title, row: p.rows[0] ?? null });
@@ -90,7 +93,9 @@ export function skipInvalidProducts(products: ProductDraft[], opts: { imageBaseU
     handles.add(p.handle);
 
     // 3. single values that cannot be imported
+    const before = p.media.length;
     p.media = p.media.filter((m) => isAbsoluteUrl(m.src));
+    if (p.media.length < before) imagesLeftOut.push({ ...at(p), reasons: ["image addresses are short paths"], dropped: before - p.media.length });
     for (const v of p.variants) {
       if (v.image && !isAbsoluteUrl(v.image)) v.image = null;
       v.metafields = v.metafields.filter((m) => !m.problem);
@@ -103,5 +108,5 @@ export function skipInvalidProducts(products: ProductDraft[], opts: { imageBaseU
     }
     kept.push(p);
   }
-  return { kept, skipped, trimmed, variantsDropped };
+  return { kept, skipped, trimmed, imagesLeftOut, variantsDropped };
 }

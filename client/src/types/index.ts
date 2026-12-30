@@ -260,7 +260,7 @@ export interface ValidationRun {
 }
 export interface ValidationResponse {
   fileId: string
-  settings: { imageBaseUrl: string | null; testMode: boolean }
+  settings: { imageBaseUrl: string | null }
   run: ValidationRun | null
 }
 export interface ValidationIssue {

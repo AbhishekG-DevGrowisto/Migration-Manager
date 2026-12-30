@@ -83,26 +83,21 @@ export default function ValidationPage() {
     },
     onSuccess: (data) => { qc.setQueryData(key, data); refresh(); qc.invalidateQueries({ queryKey: ['mapping', id, fileId] }); qc.invalidateQueries({ queryKey: ['metafields', id, fileId] }) },
   })
-  // Test mode: bad values get placeholder data and errors stop blocking the package. Validates again straight away.
-  const testMode = useMutation({
-    mutationFn: async (on: boolean) => {
-      await packageApi.setTestMode(id, fileId, on)
+  // Saving the image address changes the products, so validate again right away.
+  const saveBase = useMutation({
+    mutationFn: async (v: string | null) => {
+      await packageApi.setImageBaseUrl(id, fileId, v)
       return packageApi.validate(id, fileId)
     },
-    onSuccess: (data) => { qc.setQueryData(key, data); refresh() },
-  })
-  const saveBase = useMutation({
-    mutationFn: (v: string | null) => packageApi.setImageBaseUrl(id, fileId, v),
-    onSuccess: () => { setImageBase(null); qc.invalidateQueries({ queryKey: key }); refresh() },
+    onSuccess: (data) => { setImageBase(null); qc.setQueryData(key, data); refresh() },
   })
 
   const data = query.data
   const runData = data?.run ?? null
   const fileName = files.data?.find((f) => f.id === fileId)?.originalName ?? 'File'
   const baseValue = imageBase ?? data?.settings.imageBaseUrl ?? ''
-  const error = query.error ?? run.error ?? approveAll.error ?? testMode.error
-  const isTest = !!data?.settings.testMode
-  const ready = !!runData && !runData.stale && runData.errors === 0
+  const error = query.error ?? run.error ?? approveAll.error
+  const leftOut = runData?.rules.find((r) => r.code === 'PRODUCT_SKIPPED')?.count ?? 0
 
   return (
     <>
@@ -122,12 +117,6 @@ export default function ValidationPage() {
           >
             {approveAll.isPending ? 'Approving…' : 'Approve all suggestions'}
           </button>
-          <button
-            className="btn" onClick={() => testMode.mutate(!isTest)} disabled={testMode.isPending || run.isPending || approveAll.isPending || !data}
-            title="Testing: leave out the products Shopify would reject and let the package be generated"
-          >
-            {testMode.isPending ? 'Working…' : isTest ? 'Turn off skip mode' : 'Skip validation'}
-          </button>
           <button className="btn btn-primary" onClick={() => run.mutate()} disabled={run.isPending || approveAll.isPending || !data}>
             {run.isPending ? 'Validating…' : runData ? 'Validate again' : 'Run validation'}
           </button>
@@ -139,26 +128,22 @@ export default function ValidationPage() {
 
       {data && (
         <>
-          {isTest && (
-            <div className="banner banner-warn">
-              <strong>Validation is skipped.</strong> Products Shopify would reject (bad prices, duplicate variants, missing titles...) are left out of the
-              package, and single bad images or metafield values are removed. Nothing is made up. The left-out products are listed below.
-            </div>
-          )}
           {runData?.stale && (
             <div className="banner banner-warn">Your data or decisions changed after this validation. Validate again to see where things stand.</div>
           )}
 
           <div className="card">
-            <div className="card-head"><h2>Image addresses</h2></div>
+            <div className="card-head"><h2>Product images</h2></div>
             <div className="pad">
               <p className="small">
-                Some exports hold image paths such as <code>/a/b/photo.jpg</code> instead of full web addresses. Enter the address those paths
-                are relative to and they will be completed. Leave empty if your images are already full URLs.
+                Magento exports hold short image paths such as <code>/1/3/photo.jpg</code>. Enter your <strong>Magento store address</strong>{' '}
+                (for example <code>https://www.yourstore.com</code>) and each path is completed with <code>/media/catalog/product</code>. The package then
+                carries full image links, and Matrixify downloads the pictures into Shopify when you import. Enter the full media address instead if your media
+                folder is different. {data.settings.imageBaseUrl ? '' : <strong>Without it the products are packaged without images.</strong>}
               </p>
               <div className="row">
                 <input
-                  className="search" type="url" placeholder="https://www.example.com/media/catalog/product"
+                  className="search" type="url" placeholder="https://www.yourstore.com"
                   value={baseValue} onChange={(e) => setImageBase(e.target.value)} aria-label="Image base URL"
                 />
                 <button
@@ -179,16 +164,17 @@ export default function ValidationPage() {
           {runData && (
             <>
               <div className="cards">
-                <div className="card stat"><div className="stat-value error-text">{runData.errors.toLocaleString()}</div><div className="stat-label">Errors (block the package)</div></div>
+                <div className="card stat"><div className="stat-value">{leftOut.toLocaleString()}</div><div className="stat-label">Products left out (Shopify would reject them)</div></div>
                 <div className="card stat"><div className="stat-value">{runData.warnings.toLocaleString()}</div><div className="stat-label">Warnings</div></div>
                 <div className="card stat"><div className="stat-value">{runData.infos.toLocaleString()}</div><div className="stat-label">Notes</div></div>
                 <div className="card stat"><div className="stat-value">{runData.products.toLocaleString()}</div><div className="stat-label">Products · {runData.variants.toLocaleString()} variants</div></div>
               </div>
 
-              {ready ? (
-                <div className="banner banner-ok">No errors. The import package can be generated. <Link to={`${base}/package`}>Continue to preview and package →</Link></div>
-              ) : (
-                runData.errors > 0 && <div className="banner banner-error">{runData.errors.toLocaleString()} error(s) must be fixed before a package can be generated.</div>
+              {!runData.stale && (
+                <div className="banner banner-ok">
+                  Nothing blocks the package. Products and values Shopify would reject are left out and listed below; nothing is made up.{' '}
+                  <Link to={`${base}/package`}>Continue to preview and package →</Link>
+                </div>
               )}
 
               <div className="card">

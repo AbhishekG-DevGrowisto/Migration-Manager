@@ -9,6 +9,7 @@ import type { MetafieldDefinition, SourceFile } from "../generated/prisma/client
 import { readNdjson } from "../mapping/analyze.js";
 import { HttpError } from "../middleware/errorHandler.js";
 import type { MetaobjectSpec } from "../package-generator/outputs.js";
+import { magentoMediaBase } from "../package-generator/convert.js";
 import { MAX_SKIPPED_LISTED, skipInvalidProducts } from "../package-generator/skip.js";
 import { buildDrafts, type BuildConfig, type BuildStats, type DefCfg, type MetaobjectCfg, type ProductDraft } from "../package-generator/transform.js";
 import { getAnalysis } from "./analysis.service.js";
@@ -17,7 +18,7 @@ import { getMetafields } from "./metafield.service.js";
 import { metaobjectsForBuild } from "./metaobject.service.js";
 
 /** Bump when the transformation changes so cached drafts are rebuilt. */
-export const BUILD_VERSION = 9;
+export const BUILD_VERSION = 10;
 const DRAFTS_FILE = "drafts.ndjson";
 const META_FILE = "drafts.meta.json";
 
@@ -99,7 +100,7 @@ export async function loadBuildContext(projectId: string, fileId: string): Promi
     entries: i.entries.map((e) => ({ handle: e.handle, display: e.display, values: e.values })),
   }));
 
-  const cfg: BuildConfig = { mappings, defs: defCfgs, metaobjects, imageBaseUrl: file.imageBaseUrl, now: Date.now() };
+  const cfg: BuildConfig = { mappings, defs: defCfgs, metaobjects, imageBaseUrl: magentoMediaBase(file.imageBaseUrl), now: Date.now() };
   const metaobjectSpecs: MetaobjectSpec[] = approvedMo.map((i, n) => ({
     cfg: metaobjects[n], name: i.def.name, displayField: i.def.displayField, fields: i.fields,
   }));
@@ -108,7 +109,7 @@ export async function loadBuildContext(projectId: string, fileId: string): Promi
     .createHash("sha1")
     .update(
       JSON.stringify([
-        BUILD_VERSION, file.sha256, file.rowCount, file.selectedSheet, file.imageBaseUrl, file.testMode,
+        BUILD_VERSION, file.sha256, file.rowCount, file.selectedSheet, file.imageBaseUrl,
         maps.map((m) => [m.sourceColumn, m.targetType, m.targetField, m.config, m.status]),
         defs.map((d) => [d.id, d.status, d.destination, d.targetField, d.config, d.ownerType, d.namespace, d.key, d.type, d.updatedAt.getTime()]),
         mo.items.map((i) => [i.def.id, i.def.status, i.def.type, i.def.fields, i.def.displayField, i.def.updatedAt.getTime(), i.entryCount]),
@@ -172,15 +173,16 @@ export async function ensureDrafts(projectId: string, fileId: string, ctx?: Buil
     const built = await buildDrafts(() => readNdjson(path.join(dir, "rows.ndjson")), context.cfg);
     const stats = built.stats;
     let products = built.products;
-    if (context.file.testMode) {
-      // skip mode: what Shopify would reject is left out of the package, never replaced with made-up data
-      const { kept, skipped, trimmed, variantsDropped } = skipInvalidProducts(products, { imageBaseUrl: context.file.imageBaseUrl });
-      products = kept;
-      stats.skipped = { total: skipped.length, items: skipped.slice(0, MAX_SKIPPED_LISTED), trimmed: trimmed.slice(0, MAX_SKIPPED_LISTED), variantsDropped };
-      stats.products = kept.length;
-      stats.variants = kept.reduce((n, p) => n + p.variants.length, 0);
-      stats.images = kept.reduce((n, p) => n + p.media.length, 0);
-    }
+    // What Shopify would reject is left out of the package and reported; nothing is replaced with made-up data
+    const { kept, skipped, trimmed, imagesLeftOut, variantsDropped } = skipInvalidProducts(products, { imageBaseUrl: context.cfg.imageBaseUrl });
+    products = kept;
+    stats.skipped = {
+      total: skipped.length, items: skipped.slice(0, MAX_SKIPPED_LISTED), trimmed: trimmed.slice(0, MAX_SKIPPED_LISTED),
+      imagesLeftOut: imagesLeftOut.slice(0, MAX_SKIPPED_LISTED), variantsDropped,
+    };
+    stats.products = kept.length;
+    stats.variants = kept.reduce((n, p) => n + p.variants.length, 0);
+    stats.images = kept.reduce((n, p) => n + p.media.length, 0);
     const tmp = `${draftsPath(projectId, fileId)}.tmp`;
     const fd = fsSync.openSync(tmp, "w");
     try {
@@ -246,12 +248,5 @@ export async function setImageBaseUrl(projectId: string, fileId: string, value: 
 
 export async function getSettings(projectId: string, fileId: string) {
   const file = await prisma.sourceFile.findFirstOrThrow({ where: { id: fileId, projectId } });
-  return { imageBaseUrl: file.imageBaseUrl, testMode: file.testMode };
-}
-
-/** Skip mode: products Shopify would reject are left out of the package and decision errors no longer block it. */
-export async function setTestMode(projectId: string, fileId: string, value: boolean) {
-  await getAnalysis(projectId, fileId); // validates the file
-  await prisma.sourceFile.update({ where: { id: fileId }, data: { testMode: value } });
-  return { testMode: value };
+  return { imageBaseUrl: file.imageBaseUrl };
 }

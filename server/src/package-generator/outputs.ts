@@ -178,6 +178,7 @@ export const MATRIXIFY_HEADERS = [
   "Variant Command", "Variant SKU", "Variant Barcode", "Variant Price", "Variant Compare At Price", "Variant Cost",
   "Variant Taxable", "Variant Requires Shipping", "Variant Inventory Tracker", "Variant Inventory Policy", "Variant Inventory Qty",
   "Variant Fulfillment Service", "Variant Weight", "Variant Weight Unit", "Variant Country of Origin", "Variant HS Code",
+  "Image Src", "Variant Image",
 ] as const;
 
 const STATUS_WORD: Record<string, string> = { ACTIVE: "Active", DRAFT: "Draft", ARCHIVED: "Archived" };
@@ -206,9 +207,12 @@ export function productMatrixifyRows(p: ProductDraft, extra: ReturnType<typeof m
         // Matrixify splits this cell on commas, so a comma inside a collection title would make two collections
         "Custom Collections": p.collections.map((c) => c.replace(/\s*,\s*/g, " ")).join(", "),
         "Option1 Name": p.optionNames[0], "Option2 Name": p.optionNames[1], "Option3 Name": p.optionNames[2],
+        // Matrixify downloads every link in this cell (separated by ";") and attaches the files to the product, in this order
+        "Image Src": importableMedia(p).map((m) => m.src).join(";"),
       });
     }
     Object.assign(cells, {
+      "Variant Image": importableImage(v.image),
       "Option1 Value": hasOptions ? v.options[0] : undefined, "Option2 Value": v.options[1], "Option3 Value": v.options[2],
       "Variant SKU": v.sku, "Variant Barcode": v.barcode, "Variant Price": v.price ?? "0.00", "Variant Compare At Price": v.compareAtPrice, "Variant Cost": v.cost,
       "Variant Taxable": (v.taxable ?? true) ? "TRUE" : "FALSE", "Variant Requires Shipping": (v.requiresShipping ?? true) ? "TRUE" : "FALSE",

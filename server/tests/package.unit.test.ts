@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  absolutize, clean, convertMetafield, repairMojibake, slugify, splitList, splitUrls, toBool, toCountryCode, toInventoryPolicy, toIsoDate, toMoney,
+  absolutize, clean, convertMetafield, magentoMediaBase, repairMojibake, slugify, splitList, splitUrls, toBool, toCountryCode, toInventoryPolicy, toIsoDate, toMoney,
   toStatus, toTaxable, toWeightUnit,
 } from "../src/package-generator/convert.js";
 import { buildDrafts, type BuildConfig } from "../src/package-generator/transform.js";
@@ -251,5 +251,14 @@ describe("text cleaning for Shopify", () => {
     expect(clean("#N/A")).toBe("");
     expect(clean(" #VALUE! ")).toBe("");
     expect(clean("#5E5855")).toBe("#5E5855");
+  });
+});
+describe("Magento media address", () => {
+  it("adds the standard media folder to a bare store address and keeps a full media address", () => {
+    expect(magentoMediaBase("https://www.shop.com")).toBe("https://www.shop.com/media/catalog/product");
+    expect(magentoMediaBase("https://www.shop.com/")).toBe("https://www.shop.com/media/catalog/product");
+    expect(magentoMediaBase("https://cdn.shop.com/pub/media/catalog/product")).toBe("https://cdn.shop.com/pub/media/catalog/product");
+    expect(magentoMediaBase(null)).toBeNull();
+    expect(absolutize("/1/3/a.jpg", magentoMediaBase("https://www.shop.com"))).toBe("https://www.shop.com/media/catalog/product/1/3/a.jpg");
   });
 });

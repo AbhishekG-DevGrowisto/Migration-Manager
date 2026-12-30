@@ -47,8 +47,6 @@ model SourceFile {
   metaobjects   MetaobjectDefinition[]
   // Prefix for relative image paths (Magento exports hold "/a/b/c.jpg"); null = paths are an error
   imageBaseUrl  String?
-  // Test mode: bad values are replaced with placeholder data and decision errors do not block the package
-  testMode      Boolean  @default(false)
   validationRuns ValidationRun[]
   packages      ImportPackage[]
 

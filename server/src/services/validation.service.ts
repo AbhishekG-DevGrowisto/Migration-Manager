@@ -72,18 +72,23 @@ function setupIssues(ctx: BuildContext, stats: { products: number; skippedStoreV
   for (const s of stats.skipped?.trimmed ?? []) {
     emit("VARIANTS_SKIPPED", `"${s.title ?? s.handle}": ${s.dropped} variant(s) left out (${s.reasons.join("; ")}).`, { handle: s.handle, row: s.row ?? undefined });
   }
+  for (const s of stats.skipped?.imagesLeftOut ?? []) {
+    emit("IMAGE_URL_SKIPPED", `"${s.title ?? s.handle}": ${s.dropped} image(s) left out, the source has short paths only. Enter the store address under "Product images" to include them.`, { handle: s.handle, row: s.row ?? undefined });
+  }
   if (stats.salePricesApplied + stats.salePricesSkipped > 0) {
     emit("SALE_PRICES", `${stats.salePricesApplied.toLocaleString("en-US")} sale price(s) applied (original price became compare-at); ${stats.salePricesSkipped.toLocaleString("en-US")} skipped because the sale is not running now or is not lower than the price.`);
   }
 }
 
-/** In test mode errors are reported as warnings: they stay visible but do not block the package. */
-const levelOf = (code: RuleCode, testMode: boolean): IssueLevel => (testMode && RULES[code].level === "error" ? "warning" : RULES[code].level);
+/**
+ * A rule that would make Shopify reject data is "error" in the RULES table. The package builder leaves that data out
+ * instead of stopping, so it is reported as a warning: visible, but it never blocks the package.
+ */
+const levelOf = (code: RuleCode): IssueLevel => (RULES[code].level === "error" ? "warning" : RULES[code].level);
 
 export async function runValidation(projectId: string, fileId: string) {
   const { ctx, meta } = await ensureDrafts(projectId, fileId);
   const products = await loadAllDrafts(projectId, fileId);
-  const testMode = ctx.file.testMode;
 
   const counts = new Map<RuleCode, number>();
   const stored = new Map<RuleCode, number>();
@@ -94,7 +99,7 @@ export async function runValidation(projectId: string, fileId: string) {
     const n = stored.get(code) ?? 0;
     if (n >= MAX_EXAMPLES_PER_RULE) return;
     stored.set(code, n + 1);
-    const issue: Issue = { code, level: levelOf(code, testMode), message, ...where };
+    const issue: Issue = { code, level: levelOf(code), message, ...where };
     fsSync.writeSync(fd, `${JSON.stringify(issue)}\n`);
   };
 
@@ -108,8 +113,8 @@ export async function runValidation(projectId: string, fileId: string) {
   await fs.rename(tmp, issuesPath(projectId, fileId));
 
   const summary: RuleSummary[] = [...counts].map(([code, count]) => ({
-    code, level: levelOf(code, testMode), count,
-    title: testMode && RULES[code].level === "error" ? `${RULES[code].title} (skipped in test mode)` : RULES[code].title,
+    code, level: levelOf(code), count,
+    title: RULES[code].level === "error" ? `${RULES[code].title} (left out of the package)` : RULES[code].title,
   }));
   const sum = (level: IssueLevel) => summary.filter((s) => s.level === level).reduce((n, s) => n + s.count, 0);
   await prisma.validationRun.deleteMany({ where: { sourceFileId: fileId } });
@@ -135,7 +140,7 @@ const RANK: Record<IssueLevel, number> = { error: 0, warning: 1, info: 2 };
 export async function getValidation(projectId: string, fileId: string) {
   const ctx = await loadBuildContext(projectId, fileId);
   const run = await prisma.validationRun.findFirst({ where: { sourceFileId: fileId }, orderBy: { createdAt: "desc" } });
-  const settings = { imageBaseUrl: ctx.file.imageBaseUrl, testMode: ctx.file.testMode };
+  const settings = { imageBaseUrl: ctx.file.imageBaseUrl };
   if (!run) return { fileId, settings, run: null };
   const summary = (JSON.parse(run.summary) as RuleSummary[]).sort((a, b) => RANK[a.level] - RANK[b.level] || b.count - a.count);
   return {

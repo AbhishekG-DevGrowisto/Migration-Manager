@@ -69,7 +69,7 @@ export const RULES = {
   // media and metafields
   VARIANTS_SKIPPED: { level: "warning", title: "Variants left out of the package because Shopify would reject them (validation skipped)" },
   PRODUCT_SKIPPED: { level: "warning", title: "Product left out of the package because Shopify would reject it (validation skipped)" },
-  IMAGE_URL_SKIPPED: { level: "info", title: "Image paths are relative and were not checked (no image base URL set)" },
+  IMAGE_URL_SKIPPED: { level: "info", title: "Images left out: the source has short paths only (set the image address to include them)" },
   IMAGE_URL_INVALID: { level: "error", title: "Image address is not an absolute http(s) URL" },
   TOO_MANY_IMAGES: { level: "warning", title: "More than 250 images on a product (extras left out)" },
   NO_IMAGES: { level: "info", title: "Product has no images" },

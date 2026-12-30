@@ -96,11 +96,11 @@ async function writeLines(file: string, lines: AsyncIterable<string> | Iterable<
 
 export async function generatePackage(projectId: string, fileId: string) {
   let status = await getValidation(projectId, fileId);
-  // in skip mode nothing needs fixing first: validate on the spot so the package matches the current decisions
-  if (status.settings.testMode && (!status.run || status.run.stale)) status = await runValidation(projectId, fileId);
-  if (!status.run) throw new HttpError(409, "Run validation before generating the package.");
-  if (status.run.stale) throw new HttpError(409, "Your data or decisions changed since the last validation. Validate again first.");
-  if (status.run.errors > 0) throw new HttpError(409, `Validation found ${status.run.errors} error(s). Fix them or change the decisions that cause them, then validate again.`);
+  // Nothing has to be fixed first: what Shopify would reject is left out. Validate on the spot so the package matches the current decisions.
+  if (!status.run || status.run.stale) status = await runValidation(projectId, fileId);
+  if (!status.run || status.run.products === 0) {
+    throw new HttpError(409, "No product could be built that Shopify would accept. Check that a Title and a Price column are mapped (field mapping), then try again.");
+  }
 
   const { ctx, meta } = await ensureDrafts(projectId, fileId);
   const packageId = (await prisma.importPackage.create({
@@ -184,7 +184,7 @@ export async function generatePackage(projectId: string, fileId: string) {
         status: "A product without a source status is ACTIVE, or DRAFT when the source marks it unpublished.",
         imageBaseUrl: ctx.file.imageBaseUrl,
       },
-      validationSkipped: ctx.file.testMode ? { productsLeftOut: meta.stats.skipped?.total ?? 0, note: "Products Shopify would reject were left out; see validation-report.json." } : undefined,
+      leftOut: { products: meta.stats.skipped?.total ?? 0, variants: meta.stats.skipped?.variantsDropped ?? 0, note: "Products and variants Shopify would reject were left out; see validation-report.json." },
       validation: { errors: status.run.errors, warnings: status.run.warnings, infos: status.run.infos },
     };
     await fs.writeFile(path.join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
@@ -192,7 +192,7 @@ export async function generatePackage(projectId: string, fileId: string) {
       path.join(dir, "README.txt"),
       [
         "Shopify Migration Manager - import package",
-        ...(ctx.file.testMode ? [`*** VALIDATION WAS SKIPPED: ${meta.stats.skipped?.total ?? 0} product(s) that Shopify would reject were left out of this package. ***`] : []),
+        `Left out because Shopify would reject them: ${meta.stats.skipped?.total ?? 0} product(s), ${meta.stats.skipped?.variantsDropped ?? 0} variant(s). See validation-report.json.`,
         `Built from: ${ctx.file.originalName}`,
         `Contents: ${counts.products} products, ${counts.variants} variants, ${counts.images} images, ${counts.metafieldDefinitions} metafield definitions, ${counts.metaobjectTypes} metaobject types (${counts.metaobjectEntries} entries).`,
         "",
@@ -204,7 +204,9 @@ export async function generatePackage(projectId: string, fileId: string) {
         "     Products, without an app: products.csv through Products > Import in the Shopify admin (standard fields only, up to 100 variants).",
         "     products-with-metafields.csv adds metafield columns; use it only after creating the metafield definitions.",
         "     products.jsonl holds everything, including metaobject links and collections.",
-        "  Images: only full http(s) addresses are written; Shopify downloads them, so relative paths are left out.",
+        ctx.file.imageBaseUrl
+          ? `  Images: Magento image paths were completed with ${ctx.cfg.imageBaseUrl}; Matrixify/Shopify download them from there, so that site must be online.`
+          : "  Images: none written. The source has only short image paths (/1/3/photo.jpg); set the image base URL (your Magento store address) on the Validation page and build the package again.",
         "  Product Category is left empty: Shopify only accepts its own taxonomy names. Set it in the admin.",
         "  4. collections.json lists the collections implied by the source categories.",
         "",

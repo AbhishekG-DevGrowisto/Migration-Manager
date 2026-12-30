@@ -9,9 +9,7 @@ export const packageApi = {
   issues: (projectId: string, fileId: string, code: string, offset: number, limit: number) =>
     api<IssuesResponse>(path(projectId, fileId, `/validation/issues?code=${encodeURIComponent(code)}&offset=${offset}&limit=${limit}`)),
   setImageBaseUrl: (projectId: string, fileId: string, imageBaseUrl: string | null) =>
-    api<{ imageBaseUrl: string | null; testMode: boolean }>(path(projectId, fileId, '/settings'), { method: 'PUT', body: JSON.stringify({ imageBaseUrl }) }),
-  setTestMode: (projectId: string, fileId: string, testMode: boolean) =>
-    api<{ imageBaseUrl: string | null; testMode: boolean }>(path(projectId, fileId, '/settings'), { method: 'PUT', body: JSON.stringify({ testMode }) }),
+    api<{ imageBaseUrl: string | null }>(path(projectId, fileId, '/settings'), { method: 'PUT', body: JSON.stringify({ imageBaseUrl }) }),
   products: (projectId: string, fileId: string, q: string, offset: number, limit: number) =>
     api<ProductsResponse>(path(projectId, fileId, `/products?q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}`)),
   get: (projectId: string, fileId: string) => api<PackageResponse>(path(projectId, fileId, '/package')),

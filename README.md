@@ -48,9 +48,22 @@ flowchart LR
 | **Map fields** | Suggested Shopify field for each column, with the reason and a confidence level | Available |
 | **Attributes and metafields** | Each attribute sent to a tag, a standard field, a variant option or a metafield | Available |
 | **Metaobjects** | Reusable records (size guides, designers, swatches) detected and linked to products | Available |
-| **Validate** | Checks the products that will be built: missing titles, duplicate handles and variants, bad prices, relative image paths, metafield values that do not fit their type, near-duplicate metaobject entries | Available |
-| **Preview and package** | Searchable product preview, then a downloadable package: Shopify product CSV, complete JSON Lines, metafield and metaobject definitions, entries, collections, manifest | Available |
+| **Validate** | Checks the products that will be built: missing titles, duplicate handles and variants, bad prices, relative image paths, metafield values that do not fit their type, near-duplicate metaobject entries. **Skip validation** leaves out what Shopify would reject instead of blocking | Available |
+| **Preview and package** | Searchable product preview, then a downloadable package (see below). **Build Shopify-ready CSV** does skip, validate and build in one click | Available |
 | **Shopify import** | Connect a store and run the import | Planned |
+
+### The import package
+
+| File | Use it for |
+|---|---|
+| `products-matrixify.csv` | **Recommended.** Import with the [Matrixify](https://matrixify.app) app. Carries variants (up to 2,048 per product), collections, country of origin, HS code and typed metafields, with no definitions to create first |
+| `products.csv` | Shopify's own **Products > Import**. Standard columns only, so it always imports; up to 100 variants per product, split into parts under 15 MB |
+| `products-with-metafields.csv` | Same CSV plus metafield columns. Create the metafield definitions in Shopify first |
+| `products.jsonl`, definitions, entries, `collections.json`, `manifest.json`, `README.txt` | Complete data for the future import engine, and a record of what was built |
+
+What the builder does with Magento exports: skips store-view override rows, repairs garbled text, treats `#N/A` as empty, turns `product_online = 2` into Draft, converts country names to codes, builds options from the variation attributes, and turns category paths into collection titles (`Men - Shop by Sport`).
+
+**Skip validation** is for testing and is always your choice. A variant with no valid price or a repeated option combination is dropped from its product; a product with no valid variant (or another blocking problem) is left out; a bad image or metafield value is removed. Nothing is made up, and everything left out is listed as a warning. Images are not exported unless the paths are full web addresses (or you set an image base URL on the Validation page).
 
 ## Quick start
 
@@ -94,7 +107,7 @@ npm run dev
 | App (open this) | http://localhost:5173 |
 | API | http://127.0.0.1:4000 |
 
-Create a project, upload a file and follow the buttons on the file row: **Map fields**, **Attributes**, **Metaobjects**, **Validate**, **Package**. Errors found by validation must be fixed before a package can be generated; the package never leaves your machine.
+Create a project, upload a file and follow the buttons on the file row: **Map fields**, **Attributes**, **Metaobjects**, **Validate**, **Package**. Errors found by validation must be fixed before a package can be generated, unless you use **Skip validation** or **Build Shopify-ready CSV** on the Package page. The package never leaves your machine.
 
 If you pulled this update onto an existing install, run `npx prisma migrate deploy` and `npx prisma generate` inside `server/` once.
 
@@ -133,7 +146,7 @@ Upload limits by format: CSV and TSV 200 MB, JSON 100 MB, Excel 50 MB.
 
 ```
 client/                 React 19 + TypeScript + Vite (UI)
-  src/pages             Dashboard, projects, mapping, attributes, metaobjects
+  src/pages             Dashboard, projects, mapping, attributes, metaobjects, validation, package
   src/components        Dialogs, file list, workflow stepper
   src/api               Typed API clients
 
@@ -146,6 +159,8 @@ server/                 Express 5 + TypeScript (API)
   src/mapping           Column analysis and field suggestions
   src/metafields        Attribute and metafield recommendations
   src/metaobjects       Metaobject detection and entry extraction
+  src/package-generator Rows + decisions to products (transform), skip mode, CSV/JSONL/Matrixify writers
+  src/validation        Validation rules
   prisma/               Database schema and migrations
   tests/                Unit and API tests
 
@@ -161,7 +176,7 @@ storage/                Local data, ignored by Git
 | UI | React 19, TypeScript, Vite, React Router, TanStack Query |
 | API | Node.js, Express 5, TypeScript, Zod, Multer |
 | Data | SQLite, Prisma 7 |
-| Parsing | PapaParse, read-excel-file |
+| Parsing and output | PapaParse, read-excel-file, fflate (zip) |
 | Tests | Vitest, Supertest |
 
 ## Data and privacy

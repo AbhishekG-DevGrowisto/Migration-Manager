@@ -82,6 +82,8 @@ export async function deleteProject(id: string) {
   await getProject(id);
   // Explicit, not relying on the FK cascade: file rows go with the project.
   await prisma.$transaction([
+    prisma.validationRun.deleteMany({ where: { projectId: id } }),
+    prisma.importPackage.deleteMany({ where: { projectId: id } }),
     prisma.metaobjectDefinition.deleteMany({ where: { projectId: id } }),
     prisma.metafieldDefinition.deleteMany({ where: { projectId: id } }),
     prisma.fieldMapping.deleteMany({ where: { sourceFile: { projectId: id } } }),

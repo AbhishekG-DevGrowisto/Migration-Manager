@@ -35,6 +35,9 @@ code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 1
 .nav-item.active { background: #34373a; font-weight: 600; }
 .nav-item.disabled { color: #6d7175; cursor: not-allowed; }
 .nav-item.disabled:hover { background: none; }
+.nav-num { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 8px; border-radius: 50%; background: #2c2e30; font-size: 11px; }
+.nav-item.active .nav-num { background: var(--primary); color: #fff; }
+.nav-project { margin: 0 10px 6px; font-size: 12px; color: #c9cccf; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-section { margin: 18px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #8a8f94; }
 .sidebar-foot { margin-top: auto; font-size: 11px; color: #8a8f94; padding: 8px; }
 .content { flex: 1; padding: 28px 32px; max-width: 1200px; min-width: 0; }
@@ -220,3 +223,15 @@ a.btn:hover { text-decoration: none; background: #f6f6f7; }
   .field-grid-head { display: none; }
 }
 input[aria-invalid='true'] { border-color: var(--danger); }
+
+/* phases 6-7: validation, preview and package */
+.pad { padding: 14px 16px; }
+.link-btn { font: inherit; padding: 0; border: 0; background: none; color: #005bd3; cursor: pointer; text-align: left; }
+.link-btn:hover { text-decoration: underline; }
+.examples { margin-top: 10px; background: var(--bg); border-radius: 8px; max-height: 320px; overflow: auto; }
+.examples .issues { padding: 4px 14px; }
+.examples .issue { padding: 6px 0; }
+.product-detail { background: #fafbfb; }
+.product-detail .table { margin: 8px 0; background: #fff; }
+.product-detail > .small { margin: 4px 0; }
+.product-detail .chip { display: inline-block; margin: 2px 8px 2px 0; }

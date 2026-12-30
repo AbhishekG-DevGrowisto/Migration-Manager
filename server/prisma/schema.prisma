@@ -45,6 +45,12 @@ model SourceFile {
   mappings      FieldMapping[]
   metafields    MetafieldDefinition[]
   metaobjects   MetaobjectDefinition[]
+  // Prefix for relative image paths (Magento exports hold "/a/b/c.jpg"); null = paths are an error
+  imageBaseUrl  String?
+  // Test mode: bad values are replaced with placeholder data and decision errors do not block the package
+  testMode      Boolean  @default(false)
+  validationRuns ValidationRun[]
+  packages      ImportPackage[]
 
   @@unique([projectId, sha256])
   @@index([projectId])
@@ -110,6 +116,42 @@ model MetaobjectDefinition {
   updatedAt    DateTime   @updatedAt
 
   @@unique([sourceFileId, detectionKey])
+  @@index([projectId])
+}
+
+// Result of the latest validation of a file (older runs are deleted). The full issue
+// list is in processed/<fileId>/validation.ndjson; `summary` holds the per-rule counts.
+model ValidationRun {
+  id           String     @id @default(cuid())
+  projectId    String
+  sourceFileId String
+  sourceFile   SourceFile @relation(fields: [sourceFileId], references: [id], onDelete: Cascade)
+  signature    String // fingerprint of the data and decisions it was run against
+  errors       Int        @default(0)
+  warnings     Int        @default(0)
+  infos        Int        @default(0)
+  productCount Int        @default(0)
+  variantCount Int        @default(0)
+  summary      String // JSON [{code, level, title, count}]
+  createdAt    DateTime   @default(now())
+
+  @@index([sourceFileId])
+  @@index([projectId])
+}
+
+// A generated import package: files under storage/projects/<id>/exports/<packageId>/.
+model ImportPackage {
+  id           String     @id @default(cuid())
+  projectId    String
+  sourceFileId String
+  sourceFile   SourceFile @relation(fields: [sourceFileId], references: [id], onDelete: Cascade)
+  signature    String // fingerprint of the data and decisions it was built from
+  counts       String // JSON {products, variants, images, metafieldDefinitions, metaobjectTypes, metaobjectEntries}
+  files        String // JSON [{name, size, description}]
+  warnings     Int        @default(0)
+  createdAt    DateTime   @default(now())
+
+  @@index([sourceFileId])
   @@index([projectId])
 }
 

@@ -1,7 +1,7 @@
 import { WORKFLOW_STEPS, type WorkflowStepKey } from '../types'
 
 /** Phases shipped so far; steps from later phases are shown locked. */
-const SHIPPED_PHASE = 5
+const SHIPPED_PHASE = 7
 
 export default function WorkflowStepper({ current }: { current: WorkflowStepKey }) {
   return (

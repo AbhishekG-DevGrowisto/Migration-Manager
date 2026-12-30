@@ -243,6 +243,105 @@ export interface MetaobjectEntriesResponse {
   available: number
 }
 
+// ---- validation, preview and package (phases 6 and 7)
+export type IssueLevel = 'error' | 'warning' | 'info'
+export interface RuleSummary { code: string; level: IssueLevel; title: string; count: number }
+export interface ValidationRun {
+  id: string
+  createdAt: string
+  errors: number
+  warnings: number
+  infos: number
+  products: number
+  variants: number
+  /** data or decisions changed after this run */
+  stale: boolean
+  rules: RuleSummary[]
+}
+export interface ValidationResponse {
+  fileId: string
+  settings: { imageBaseUrl: string | null; testMode: boolean }
+  run: ValidationRun | null
+}
+export interface ValidationIssue {
+  code: string
+  level: IssueLevel
+  message: string
+  handle?: string
+  sku?: string
+  row?: number
+  field?: string
+}
+export interface IssuesResponse { items: ValidationIssue[]; offset: number; limit: number; total: number }
+
+export interface DraftMetafield {
+  ownerType: OwnerType
+  namespace: string
+  key: string
+  type: string
+  value: string | null
+  raw: string
+  problem?: string
+  ref?: { type: string; handles: string[]; missing: string[] }
+}
+export interface DraftVariant {
+  row: number
+  sku: string | null
+  price: string | null
+  compareAtPrice: string | null
+  barcode: string | null
+  weight: number | null
+  weightUnit: string | null
+  inventoryQuantity: number | null
+  options: string[]
+  metafields: DraftMetafield[]
+}
+export interface DraftProduct {
+  key: string
+  rows: number[]
+  title: string | null
+  handle: string
+  handleGenerated: boolean
+  vendor: string | null
+  productType: string | null
+  collections: string[]
+  tags: string[]
+  status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED' | null
+  optionNames: string[]
+  variants: DraftVariant[]
+  media: { src: string; alt: string | null }[]
+  metafields: DraftMetafield[]
+}
+export interface BuildStats {
+  rowsRead: number
+  skippedStoreView: number
+  skippedType: { type: string; count: number }[]
+  orphanVariants: number
+  parentsWithoutChildren: number
+  salePricesApplied: number
+  salePricesSkipped: number
+  products: number
+  variants: number
+  images: number
+}
+export interface ProductsResponse {
+  items: DraftProduct[]
+  offset: number
+  limit: number
+  total: number
+  stats: BuildStats
+  builtAt: string
+}
+export interface PackageInfo {
+  id: string
+  createdAt: string
+  counts: Record<string, number>
+  files: { name: string; size: number; description: string }[]
+  warnings: number
+  stale: boolean
+}
+export interface PackageResponse { package: PackageInfo | null }
+
 export interface ProjectInput {
   name: string
   description?: string | null

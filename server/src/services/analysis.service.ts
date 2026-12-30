@@ -52,4 +52,7 @@ export async function invalidateAnalysis(projectId: string, fileId: string) {
   await fs.rm(path.join(processedDir(projectId, fileId), ANALYSIS_FILE), { force: true });
   await fs.rm(path.join(processedDir(projectId, fileId), "attributes.json"), { force: true });
   await fs.rm(path.join(processedDir(projectId, fileId), "metaobjects.json"), { force: true });
+  await fs.rm(path.join(processedDir(projectId, fileId), "drafts.ndjson"), { force: true });
+  await fs.rm(path.join(processedDir(projectId, fileId), "drafts.meta.json"), { force: true });
+  await fs.rm(path.join(processedDir(projectId, fileId), "validation.ndjson"), { force: true });
 }

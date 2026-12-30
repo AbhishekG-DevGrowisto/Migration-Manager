@@ -226,6 +226,29 @@ export async function getMetaobjects(projectId: string, fileId: string) {
   };
 }
 
+/**
+ * Everything the package builder needs: all definitions of the file with their decision,
+ * plus the entries extracted from the rows. Keeps the definitions in sync like a normal read.
+ */
+export async function metaobjectsForBuild(projectId: string, fileId: string) {
+  const { extraction, metafieldOf } = await withFileLock(fileId, async () => {
+    const found = await detect(projectId, fileId);
+    await syncDefinitions(projectId, fileId, found.candidates, found.extraction);
+    return found;
+  });
+  const defs = await prisma.metaobjectDefinition.findMany({ where: { sourceFileId: fileId }, orderBy: { createdAt: "asc" } });
+  return {
+    items: defs.map((d) => ({
+      def: d,
+      fields: parseFields(d.fields),
+      sources: JSON.parse(d.sources) as string[],
+      entries: extraction?.candidates[d.detectionKey]?.entries ?? [],
+      entryCount: extraction?.candidates[d.detectionKey]?.entryCount ?? 0,
+      keyMetafield: metafieldOf.get(d.keySource) ?? null,
+    })),
+  };
+}
+
 async function findDefinition(projectId: string, fileId: string, moId: string): Promise<MetaobjectDefinition> {
   const def = await prisma.metaobjectDefinition.findFirst({ where: { id: moId, sourceFileId: fileId, projectId } });
   if (!def) throw new HttpError(404, "Metaobject definition not found");

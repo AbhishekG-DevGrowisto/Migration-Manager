@@ -53,7 +53,7 @@ export function entryHandle(display: string): string {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "string" ? v.trim() : typeof v === "object" ? JSON.stringify(v) : String(v));
 /** key order must not make two equal records look different */
-const stable = (o: Record<string, unknown>) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
+export const stable = (o: Record<string, unknown>) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
 
 function jsonFieldType(values: unknown[]): string {
   const seen = values.filter((v) => v !== null && v !== undefined && v !== "");

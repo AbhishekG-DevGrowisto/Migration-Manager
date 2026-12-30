@@ -62,6 +62,23 @@ export function parsePacked(input: string): [string, string][] {
 }
 
 /**
+ * The variants listed in a packed variations column, one record per variant with
+ * lower-cased keys: `sku=A-1,size=M|sku=A-2,size=L` -> [{sku:"A-1",size:"M"}, {sku:"A-2",size:"L"}].
+ */
+export function parseVariations(input: string): Record<string, string>[] {
+  const out: Record<string, string>[] = [];
+  let start = 0;
+  for (let i = 0; i <= input.length; i++) {
+    if (i === input.length || (input[i] === "|" && keyStartsAt(input, i + 1))) {
+      const pairs = parsePacked(input.slice(start, i));
+      if (pairs.length > 0) out.push(Object.fromEntries(pairs.map(([k, v]) => [k.toLowerCase(), v])));
+      start = i + 1;
+    }
+  }
+  return out;
+}
+
+/**
  * Attribute codes used as variant axes in a packed variations column, e.g.
  *   sku=A-1,size=M,color=Red|sku=A-2,size=L,color=Red   ->  ["size", "color"]
  */

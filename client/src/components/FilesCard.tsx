@@ -115,6 +115,8 @@ export default function FilesCard({ project }: { project: Project }) {
                       <Link className="btn btn-sm btn-primary-outline" to={`/projects/${project.id}/files/${f.id}/mapping`}>Map fields</Link>
                       <Link className="btn btn-sm btn-primary-outline" to={`/projects/${project.id}/files/${f.id}/metafields`}>Attributes</Link>
                       <Link className="btn btn-sm btn-primary-outline" to={`/projects/${project.id}/files/${f.id}/metaobjects`}>Metaobjects</Link>
+                      <Link className="btn btn-sm btn-primary-outline" to={`/projects/${project.id}/files/${f.id}/validation`}>Validate</Link>
+                      <Link className="btn btn-sm btn-primary-outline" to={`/projects/${project.id}/files/${f.id}/package`}>Package</Link>
                     </>
                   ) : (
                     <button className="btn btn-sm" disabled>Map fields</button>

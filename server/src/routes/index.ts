@@ -4,6 +4,7 @@ import * as files from "../controllers/file.controller.js";
 import * as mapping from "../controllers/mapping.controller.js";
 import * as metafields from "../controllers/metafield.controller.js";
 import * as metaobjects from "../controllers/metaobject.controller.js";
+import * as pkg from "../controllers/package.controller.js";
 import * as projects from "../controllers/project.controller.js";
 import { prepareUpload, uploadSingle } from "../middleware/upload.js";
 
@@ -45,3 +46,13 @@ apiRouter.get("/projects/:id/files/:fileId/metaobjects", metaobjects.get);
 apiRouter.post("/projects/:id/files/:fileId/metaobjects/reset", metaobjects.reset);
 apiRouter.put("/projects/:id/files/:fileId/metaobjects/:moId", metaobjects.update);
 apiRouter.get("/projects/:id/files/:fileId/metaobjects/:moId/entries", metaobjects.entries);
+
+apiRouter.put("/projects/:id/files/:fileId/settings", pkg.settings);
+apiRouter.get("/projects/:id/files/:fileId/products", pkg.products);
+apiRouter.get("/projects/:id/files/:fileId/validation", pkg.validation);
+apiRouter.post("/projects/:id/files/:fileId/validation/run", pkg.validate);
+apiRouter.get("/projects/:id/files/:fileId/validation/issues", pkg.issues);
+apiRouter.get("/projects/:id/files/:fileId/package", pkg.packageInfo);
+apiRouter.post("/projects/:id/files/:fileId/package", pkg.generate);
+apiRouter.get("/projects/:id/files/:fileId/package/download", pkg.download);
+apiRouter.get("/projects/:id/files/:fileId/package/files/:name", pkg.downloadFile);

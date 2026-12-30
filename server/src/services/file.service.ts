@@ -10,6 +10,7 @@ import { detectKind, parseSource, ParseError, type FileKind, type ParsedData, ty
 import { MB, maxBytesFor } from "../schemas/file.schema.js";
 import type { SourceFile } from "../generated/prisma/client.js";
 import { invalidateAnalysis } from "./analysis.service.js";
+import { removePackages } from "./package.service.js";
 import { getProject } from "./project.service.js";
 
 const ROWS_FILE = "rows.ndjson";
@@ -222,6 +223,8 @@ export async function reparseSheet(projectId: string, fileId: string, sheet: str
 export async function deleteFile(projectId: string, fileId: string) {
   const file = await findFile(projectId, fileId);
   await prisma.$transaction([
+    prisma.validationRun.deleteMany({ where: { sourceFileId: fileId } }),
+    prisma.importPackage.deleteMany({ where: { sourceFileId: fileId } }),
     prisma.metaobjectDefinition.deleteMany({ where: { sourceFileId: fileId } }),
     prisma.metafieldDefinition.deleteMany({ where: { sourceFileId: fileId } }),
     prisma.fieldMapping.deleteMany({ where: { sourceFileId: fileId } }),
@@ -229,4 +232,5 @@ export async function deleteFile(projectId: string, fileId: string) {
   ]);
   await fs.rm(storedPath(projectId, file), { force: true });
   await fs.rm(processedDir(projectId, fileId), { recursive: true, force: true });
+  await removePackages(projectId, fileId);
 }
